@@ -50,6 +50,8 @@ let translations: [String: [String]] = [
  "language": ["Lingua", "Language", "Langue", "Idioma"], "file": ["File", "File", "Fichier", "Archivo"],
  "navigation": ["Navigazione", "Navigation", "Navigation", "Navegación"], "previous": ["Pagina precedente", "Previous page", "Page précédente", "Página anterior"],
  "next": ["Pagina successiva", "Next page", "Page suivante", "Página siguiente"], "quit": ["Esci da Lettore DjVu", "Quit DjVu Reader", "Quitter le lecteur DjVu", "Salir del lector DjVu"],
+ "showThumbnails": ["Mostra miniature", "Show thumbnails", "Afficher les vignettes", "Mostrar miniaturas"],
+ "hideThumbnails": ["Nascondi miniature", "Hide thumbnails", "Masquer les vignettes", "Ocultar miniaturas"],
  "hide": ["Nascondi Lettore DjVu", "Hide DjVu Reader", "Masquer le lecteur DjVu", "Ocultar lector DjVu"],
  "search": ["Cerca…", "Find…", "Rechercher…", "Buscar…"], "searchNext": ["Risultato successivo", "Find next", "Résultat suivant", "Buscar siguiente"],
  "prompt": ["Parola o frase da cercare", "Word or phrase to find", "Mot ou phrase à rechercher", "Palabra o frase que buscar"],
@@ -121,6 +123,8 @@ final class Reader: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NSWind
     var window: NSWindow!
     let openButton = NSButton(), fitButton = NSButton(), pageLabel = NSTextField(labelWithString: "")
     let searchField = NSSearchField(), searchButton = NSButton(), resultButton = NSButton()
+    let sidebarButton = NSButton()
+    var sidebarWidth: NSLayoutConstraint!
     var searchGeneration = 0, searchResults: [Int] = [], searchIndex = 0
 
     let scroll = NSScrollView(), sidebar = NSScrollView()
@@ -142,22 +146,26 @@ final class Reader: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NSWind
         previous.target = self; previous.action = #selector(goPrevious); next.target = self; next.action = #selector(goNext)
         pageField.alignment = .center; pageField.delegate = self; pageField.target = self; pageField.action = #selector(jump); pageField.widthAnchor.constraint(equalToConstant: 55).isActive = true
         let minus = NSButton(title: "−", target: self, action: #selector(zoomOut)); let plus = NSButton(title: "+", target: self, action: #selector(zoomIn)); fitButton.target = self; fitButton.action = #selector(zoomFit)
-        let bar = NSStackView(views: [openButton, previous, next, pageLabel, pageField, totalLabel, minus, plus, fitButton]); bar.orientation = .horizontal; bar.alignment = .centerY; bar.spacing = 10
+        let bar = NSStackView(views: [previous, next, pageLabel, pageField, totalLabel, minus, plus, fitButton]); bar.orientation = .horizontal; bar.alignment = .centerY; bar.spacing = 10
         pages.reader = self; thumbnails.reader = self
         for view in [scroll, sidebar] { view.hasVerticalScroller = true; view.autohidesScrollers = true; view.drawsBackground = true; view.contentView.postsBoundsChangedNotifications = true; NotificationCenter.default.addObserver(self, selector: #selector(scrolled(_:)), name: NSView.boundsDidChangeNotification, object: view.contentView) }
         scroll.hasHorizontalScroller = true; scroll.documentView = pages; sidebar.documentView = thumbnails
-        sidebar.widthAnchor.constraint(equalToConstant: 165).isActive = true
+        sidebarWidth = sidebar.widthAnchor.constraint(equalToConstant: 165); sidebarWidth.isActive = true
         let content = NSStackView(views: [sidebar, scroll]); content.orientation = .horizontal; content.alignment = .centerY; content.spacing = 8
         sidebar.heightAnchor.constraint(equalTo: content.heightAnchor).isActive = true; scroll.heightAnchor.constraint(equalTo: content.heightAnchor).isActive = true
         scroll.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        searchField.widthAnchor.constraint(greaterThanOrEqualToConstant: 180).isActive = true
+        searchField.widthAnchor.constraint(equalToConstant: 220).isActive = true
         searchField.target = self; searchField.action = #selector(startSearch)
         searchButton.target = self; searchButton.action = #selector(startSearch)
         resultButton.target = self; resultButton.action = #selector(nextResult)
-        let searchBar = NSStackView(views: [searchField, searchButton, resultButton]); searchBar.orientation = .horizontal; searchBar.spacing = 8
-        let stack = NSStackView(views: [bar, searchBar, content, status]); stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 10; stack.edgeInsets = NSEdgeInsets(top: 12, left: 12, bottom: 10, right: 12); stack.translatesAutoresizingMaskIntoConstraints = false
+        sidebarButton.image = NSImage(systemSymbolName: "sidebar.left", accessibilityDescription: tr("hideThumbnails"))
+        sidebarButton.imagePosition = .imageOnly; sidebarButton.target = self; sidebarButton.action = #selector(toggleSidebar)
+        sidebarButton.setAccessibilityLabel(tr("hideThumbnails"))
+        let spacer = NSView(); spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        let topBar = NSStackView(views: [sidebarButton, openButton, spacer, searchField, searchButton, resultButton]); topBar.orientation = .horizontal; topBar.alignment = .centerY; topBar.spacing = 8
+        let stack = NSStackView(views: [topBar, bar, content, status]); stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 10; stack.edgeInsets = NSEdgeInsets(top: 12, left: 12, bottom: 10, right: 12); stack.translatesAutoresizingMaskIntoConstraints = false
         window.contentView!.addSubview(stack)
-        NSLayoutConstraint.activate([stack.leadingAnchor.constraint(equalTo: window.contentView!.leadingAnchor), stack.trailingAnchor.constraint(equalTo: window.contentView!.trailingAnchor), stack.topAnchor.constraint(equalTo: window.contentView!.topAnchor), stack.bottomAnchor.constraint(equalTo: window.contentView!.bottomAnchor), content.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -24), content.heightAnchor.constraint(greaterThanOrEqualToConstant: 100)])
+        NSLayoutConstraint.activate([stack.leadingAnchor.constraint(equalTo: window.contentView!.leadingAnchor), stack.trailingAnchor.constraint(equalTo: window.contentView!.trailingAnchor), stack.topAnchor.constraint(equalTo: window.contentView!.topAnchor), stack.bottomAnchor.constraint(equalTo: window.contentView!.bottomAnchor), topBar.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -24), content.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -24), content.heightAnchor.constraint(greaterThanOrEqualToConstant: 100)])
         content.setContentHuggingPriority(.defaultLow, for: .vertical); status.textColor = .secondaryLabelColor
         applyLanguage(); updateControls(); window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
     }
@@ -245,7 +253,18 @@ final class Reader: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NSWind
     @objc func zoomIn() { setZoom(zoom * 1.25) }
     @objc func zoomOut() { setZoom(zoom / 1.25) }
     @objc func zoomFit() { setZoom(1) }
+    @objc func toggleSidebar() {
+        let current = page
+        sidebarWidth.isActive = sidebar.isHidden
+        sidebar.isHidden.toggle()
+        let label = tr(sidebar.isHidden ? "showThumbnails" : "hideThumbnails")
+        sidebarButton.toolTip = label; sidebarButton.setAccessibilityLabel(label)
+        window.contentView?.layoutSubtreeIfNeeded()
+        layoutPages(); if count > 0 { go(to: current) }
+    }
     func applyLanguage() {
+        let label = tr(sidebar.isHidden ? "showThumbnails" : "hideThumbnails")
+        sidebarButton.toolTip = label; sidebarButton.setAccessibilityLabel(label)
         openButton.title = tr("open"); fitButton.title = tr("fit"); pageLabel.stringValue = tr("page")
         searchField.placeholderString = tr("prompt"); searchButton.title = tr("search"); resultButton.title = tr("searchNext"); resultButton.isEnabled = !searchResults.isEmpty
         if document == nil { status.stringValue = tr("welcome") } else { updateControls() }
