@@ -1,5 +1,7 @@
 # Lettore DjVu
 
+**[Scarica l’app per Mac Apple Silicon](https://github.com/andreatognazzi93/Lettore_DjVu_arm64/releases/latest/download/Lettore_DjVu_arm64.zip)** · [Tutte le versioni](https://github.com/andreatognazzi93/Lettore_DjVu_arm64/releases)
+
 Lettore per Mac con processore Apple Silicon e macOS 15 o successivo. Non richiede connessione a Internet né l'installazione di altri programmi.
 
 Scarica ed estrai `Lettore DjVu.zip`, apri `Lettore DjVu.app`, poi scegli **Apri…** e seleziona un file `.djvu` o `.djv`. Scorri il documento con il mouse o il trackpad per passare da una pagina alla successiva. Nella barra laterale puoi scorrere le miniature e fare clic su una pagina per raggiungerla. Puoi anche usare le frecce o digitare il numero di pagina e premere Invio; i pulsanti −, + e Adatta regolano la dimensione. Il numero mostrato si riferisce alla posizione nel file, che può differire dalla numerazione stampata nel libro.
