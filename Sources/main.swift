@@ -50,6 +50,7 @@ let translations: [String: [String]] = [
  "language": ["Lingua", "Language", "Langue", "Idioma"], "file": ["File", "File", "Fichier", "Archivo"],
  "navigation": ["Navigazione", "Navigation", "Navigation", "Navegación"], "previous": ["Pagina precedente", "Previous page", "Page précédente", "Página anterior"],
  "next": ["Pagina successiva", "Next page", "Page suivante", "Página siguiente"], "quit": ["Esci da Lettore DjVu", "Quit DjVu Reader", "Quitter le lecteur DjVu", "Salir del lector DjVu"],
+ "hide": ["Nascondi Lettore DjVu", "Hide DjVu Reader", "Masquer le lecteur DjVu", "Ocultar lector DjVu"],
  "search": ["Cerca…", "Find…", "Rechercher…", "Buscar…"], "searchNext": ["Risultato successivo", "Find next", "Résultat suivant", "Buscar siguiente"],
  "prompt": ["Parola o frase da cercare", "Word or phrase to find", "Mot ou phrase à rechercher", "Palabra o frase que buscar"],
  "cancel": ["Annulla", "Cancel", "Annuler", "Cancelar"], "searching": ["Ricerca in corso…", "Searching…", "Recherche en cours…", "Buscando…"],
@@ -162,6 +163,9 @@ final class Reader: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NSWind
     }
     func makeMenu() {
         let main = NSMenu(); let app = NSMenuItem(); main.addItem(app); let appMenu = NSMenu(); app.submenu = appMenu
+        let hide = appMenu.addItem(withTitle: tr("hide"), action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        hide.target = NSApp
+        appMenu.addItem(.separator())
         appMenu.addItem(withTitle: tr("quit"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         let file = NSMenuItem(); main.addItem(file); let menu = NSMenu(title: tr("file")); file.submenu = menu
         menu.addItem(withTitle: tr("open"), action: #selector(openDocument), keyEquivalent: "o")
