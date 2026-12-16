@@ -44,6 +44,24 @@ func render(_ url: URL, page: Int, thumbnail: Bool = false) throws -> NSImage {
     return NSImage(cgImage: image, size: NSSize(width: width, height: height))
 }
 
+let translations: [String: [String]] = [
+ "open": ["Apri…", "Open…", "Ouvrir…", "Abrir…"], "page": ["Pagina", "Page", "Page", "Página"],
+ "fit": ["Adatta", "Fit", "Adapter", "Ajustar"], "settings": ["Impostazioni", "Settings", "Réglages", "Ajustes"],
+ "language": ["Lingua", "Language", "Langue", "Idioma"], "file": ["File", "File", "Fichier", "Archivo"],
+ "navigation": ["Navigazione", "Navigation", "Navigation", "Navegación"], "previous": ["Pagina precedente", "Previous page", "Page précédente", "Página anterior"],
+ "next": ["Pagina successiva", "Next page", "Page suivante", "Página siguiente"], "quit": ["Esci da Lettore DjVu", "Quit DjVu Reader", "Quitter le lecteur DjVu", "Salir del lector DjVu"],
+ "search": ["Cerca…", "Find…", "Rechercher…", "Buscar…"], "searchNext": ["Risultato successivo", "Find next", "Résultat suivant", "Buscar siguiente"],
+ "prompt": ["Parola o frase da cercare", "Word or phrase to find", "Mot ou phrase à rechercher", "Palabra o frase que buscar"],
+ "cancel": ["Annulla", "Cancel", "Annuler", "Cancelar"], "searching": ["Ricerca in corso…", "Searching…", "Recherche en cours…", "Buscando…"],
+ "noResults": ["Nessun risultato. Il documento potrebbe non contenere testo ricercabile.", "No results. The document may not contain searchable text.", "Aucun résultat. Le document ne contient peut-être pas de texte interrogeable.", "Sin resultados. Es posible que el documento no contenga texto donde buscar."],
+ "noText": ["Il documento non contiene testo ricercabile.", "The document contains no searchable text.", "Le document ne contient pas de texte interrogeable.", "El documento no contiene texto donde buscar."],
+ "loading": ["Caricamento…", "Loading…", "Chargement…", "Cargando…"], "unavailable": ["Pagina non disponibile", "Page unavailable", "Page indisponible", "Página no disponible"],
+ "opening": ["Apertura del documento…", "Opening document…", "Ouverture du document…", "Abriendo documento…"], "openError": ["Apertura non riuscita", "Could not open document", "Échec de l’ouverture", "No se pudo abrir el documento"],
+ "welcome": ["Apri un documento DjVu per iniziare", "Open a DjVu document to begin", "Ouvrez un document DjVu pour commencer", "Abre un documento DjVu para comenzar"],
+ "of": ["di", "of", "sur", "de"]
+]
+func tr(_ key: String) -> String { let index = UserDefaults.standard.integer(forKey: "language"); return translations[key]?[max(0, min(3, index))] ?? key }
+
 // Read the actual dimensions so portrait, landscape, and mixed-size documents
 // retain their proportions before their images have been decoded.
 func pageSizes(_ url: URL, count: Int) throws -> [NSSize] {
@@ -79,7 +97,7 @@ final class PagesView: NSView {
             if let image = reader.cached(number, thumbnails: thumbnails) {
                 image.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
             } else {
-                let message = reader.failed(number, thumbnails: thumbnails) ? "Pagina non disponibile" : "Caricamento…"
+                let message = reader.failed(number, thumbnails: thumbnails) ? tr("unavailable") : tr("loading")
                 let attr: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: thumbnails ? 9 : 13), .foregroundColor: NSColor.gray]
                 (message as NSString).draw(at: NSPoint(x: rect.minX + 8, y: rect.minY + 8), withAttributes: attr)
             }
@@ -100,6 +118,10 @@ final class PagesView: NSView {
 
 final class Reader: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NSWindowDelegate {
     var window: NSWindow!
+    let openButton = NSButton(), fitButton = NSButton(), pageLabel = NSTextField(labelWithString: "")
+    let searchField = NSSearchField(), searchButton = NSButton(), resultButton = NSButton()
+    var searchGeneration = 0, searchResults: [Int] = [], searchIndex = 0
+
     let scroll = NSScrollView(), sidebar = NSScrollView()
     let pages = PagesView(thumbnails: false), thumbnails = PagesView(thumbnails: true)
     let pageField = NSTextField(string: "1"), totalLabel = NSTextField(labelWithString: "/ 0"), status = NSTextField(labelWithString: "Apri un documento DjVu per iniziare")
@@ -115,11 +137,11 @@ final class Reader: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NSWind
         fullCache.countLimit = 8; thumbCache.countLimit = 80
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 780), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.minSize = NSSize(width: 720, height: 420); window.title = "Lettore DjVu"; window.center(); window.delegate = self
-        let open = NSButton(title: "Apri…", target: self, action: #selector(openDocument))
+        openButton.target = self; openButton.action = #selector(openDocument)
         previous.target = self; previous.action = #selector(goPrevious); next.target = self; next.action = #selector(goNext)
         pageField.alignment = .center; pageField.delegate = self; pageField.target = self; pageField.action = #selector(jump); pageField.widthAnchor.constraint(equalToConstant: 55).isActive = true
-        let minus = NSButton(title: "−", target: self, action: #selector(zoomOut)); let plus = NSButton(title: "+", target: self, action: #selector(zoomIn)); let fit = NSButton(title: "Adatta", target: self, action: #selector(zoomFit))
-        let bar = NSStackView(views: [open, previous, next, NSTextField(labelWithString: "Pagina"), pageField, totalLabel, minus, plus, fit]); bar.orientation = .horizontal; bar.alignment = .centerY; bar.spacing = 10
+        let minus = NSButton(title: "−", target: self, action: #selector(zoomOut)); let plus = NSButton(title: "+", target: self, action: #selector(zoomIn)); fitButton.target = self; fitButton.action = #selector(zoomFit)
+        let bar = NSStackView(views: [openButton, previous, next, pageLabel, pageField, totalLabel, minus, plus, fitButton]); bar.orientation = .horizontal; bar.alignment = .centerY; bar.spacing = 10
         pages.reader = self; thumbnails.reader = self
         for view in [scroll, sidebar] { view.hasVerticalScroller = true; view.autohidesScrollers = true; view.drawsBackground = true; view.contentView.postsBoundsChangedNotifications = true; NotificationCenter.default.addObserver(self, selector: #selector(scrolled(_:)), name: NSView.boundsDidChangeNotification, object: view.contentView) }
         scroll.hasHorizontalScroller = true; scroll.documentView = pages; sidebar.documentView = thumbnails
@@ -127,29 +149,41 @@ final class Reader: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NSWind
         let content = NSStackView(views: [sidebar, scroll]); content.orientation = .horizontal; content.alignment = .centerY; content.spacing = 8
         sidebar.heightAnchor.constraint(equalTo: content.heightAnchor).isActive = true; scroll.heightAnchor.constraint(equalTo: content.heightAnchor).isActive = true
         scroll.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let stack = NSStackView(views: [bar, content, status]); stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 10; stack.edgeInsets = NSEdgeInsets(top: 12, left: 12, bottom: 10, right: 12); stack.translatesAutoresizingMaskIntoConstraints = false
+        searchField.widthAnchor.constraint(greaterThanOrEqualToConstant: 180).isActive = true
+        searchField.target = self; searchField.action = #selector(startSearch)
+        searchButton.target = self; searchButton.action = #selector(startSearch)
+        resultButton.target = self; resultButton.action = #selector(nextResult)
+        let searchBar = NSStackView(views: [searchField, searchButton, resultButton]); searchBar.orientation = .horizontal; searchBar.spacing = 8
+        let stack = NSStackView(views: [bar, searchBar, content, status]); stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 10; stack.edgeInsets = NSEdgeInsets(top: 12, left: 12, bottom: 10, right: 12); stack.translatesAutoresizingMaskIntoConstraints = false
         window.contentView!.addSubview(stack)
         NSLayoutConstraint.activate([stack.leadingAnchor.constraint(equalTo: window.contentView!.leadingAnchor), stack.trailingAnchor.constraint(equalTo: window.contentView!.trailingAnchor), stack.topAnchor.constraint(equalTo: window.contentView!.topAnchor), stack.bottomAnchor.constraint(equalTo: window.contentView!.bottomAnchor), content.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -24), content.heightAnchor.constraint(greaterThanOrEqualToConstant: 100)])
         content.setContentHuggingPriority(.defaultLow, for: .vertical); status.textColor = .secondaryLabelColor
-        makeMenu(); updateControls(); window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
+        applyLanguage(); updateControls(); window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
     }
     func makeMenu() {
         let main = NSMenu(); let app = NSMenuItem(); main.addItem(app); let appMenu = NSMenu(); app.submenu = appMenu
-        appMenu.addItem(withTitle: "Esci da Lettore DjVu", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        let file = NSMenuItem(); main.addItem(file); let menu = NSMenu(title: "File"); file.submenu = menu
-        menu.addItem(withTitle: "Apri…", action: #selector(openDocument), keyEquivalent: "o")
-        let nav = NSMenuItem(); main.addItem(nav); let navMenu = NSMenu(title: "Navigazione"); nav.submenu = navMenu
-        navMenu.addItem(withTitle: "Pagina precedente", action: #selector(goPrevious), keyEquivalent: "["); navMenu.addItem(withTitle: "Pagina successiva", action: #selector(goNext), keyEquivalent: "]")
+        appMenu.addItem(withTitle: tr("quit"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let file = NSMenuItem(); main.addItem(file); let menu = NSMenu(title: tr("file")); file.submenu = menu
+        menu.addItem(withTitle: tr("open"), action: #selector(openDocument), keyEquivalent: "o")
+        let nav = NSMenuItem(); main.addItem(nav); let navMenu = NSMenu(title: tr("navigation")); nav.submenu = navMenu
+        navMenu.addItem(withTitle: tr("previous"), action: #selector(goPrevious), keyEquivalent: "["); navMenu.addItem(withTitle: tr("next"), action: #selector(goNext), keyEquivalent: "]")
+        let settings = NSMenuItem(); main.addItem(settings); let settingsMenu = NSMenu(title: tr("settings")); settings.submenu = settingsMenu
+        let languageItem = NSMenuItem(title: tr("language"), action: nil, keyEquivalent: ""); settingsMenu.addItem(languageItem)
+        let languages = NSMenu(title: tr("language")); languageItem.submenu = languages
+        for (index, name) in ["Italiano", "English", "Français", "Español"].enumerated() { let item = NSMenuItem(title: name, action: #selector(changeLanguage(_:)), keyEquivalent: ""); item.target = self; item.tag = index; item.state = UserDefaults.standard.integer(forKey: "language") == index ? .on : .off; languages.addItem(item) }
+        let find = NSMenuItem(); main.addItem(find); let findMenu = NSMenu(title: tr("search")); find.submenu = findMenu
+        findMenu.addItem(withTitle: tr("search"), action: #selector(focusSearch), keyEquivalent: "f")
+        findMenu.addItem(withTitle: tr("searchNext"), action: #selector(nextResult), keyEquivalent: "g")
         NSApp.mainMenu = main
     }
     func application(_ sender: NSApplication, openFile filename: String) -> Bool { open(URL(fileURLWithPath: filename)); return true }
     @objc func openDocument() { let panel = NSOpenPanel(); panel.allowedContentTypes = [.init(filenameExtension: "djvu")!, .init(filenameExtension: "djv")!]; panel.allowsMultipleSelection = false; if panel.runModal() == .OK, let url = panel.url { open(url) } }
     func open(_ url: URL) {
-        generation += 1; let id = generation; status.stringValue = "Apertura del documento…"
+        generation += 1; let id = generation; status.stringValue = tr("opening"); searchGeneration += 1; searchResults = []; resultButton.isEnabled = false
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             do { let n = try pageCount(url); let dimensions = try pageSizes(url, count: n)
                 DispatchQueue.main.async { guard let self = self, self.generation == id else { return }; self.queue.cancelAllOperations(); self.pending.removeAll(); self.failures.removeAll(); self.fullCache.removeAllObjects(); self.thumbCache.removeAllObjects(); self.document = url; self.sizes = dimensions; self.page = 1; self.zoom = 1; self.window.title = url.lastPathComponent; self.layoutPages(); self.go(to: 1) }
-            } catch { DispatchQueue.main.async { guard let self = self, self.generation == id else { return }; self.queue.cancelAllOperations(); self.pending.removeAll(); self.status.stringValue = "Apertura non riuscita"; self.refreshVisible(); self.alert(error) } }
+            } catch { DispatchQueue.main.async { guard let self = self, self.generation == id else { return }; self.queue.cancelAllOperations(); self.pending.removeAll(); self.status.stringValue = tr("openError"); self.refreshVisible(); self.alert(error) } }
         }
     }
     func cached(_ number: Int, thumbnails: Bool) -> NSImage? { (thumbnails ? thumbCache : fullCache).object(forKey: NSNumber(value: number)) }
@@ -199,7 +233,7 @@ final class Reader: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NSWind
         updateControls(); thumbnails.needsDisplay = true; refreshVisible()
     }
     func windowDidResize(_ notification: Notification) { guard count > 0 else { return }; let current = page; layoutPages(); go(to: current) }
-    func updateControls() { pageField.stringValue = "\(page)"; totalLabel.stringValue = "/ \(count)"; previous.isEnabled = document != nil && page > 1; next.isEnabled = document != nil && page < count; pageField.isEnabled = document != nil; if document != nil { status.stringValue = "Pagina \(page) di \(count)" } }
+    func updateControls() { pageField.stringValue = "\(page)"; totalLabel.stringValue = "/ \(count)"; previous.isEnabled = document != nil && page > 1; next.isEnabled = document != nil && page < count; pageField.isEnabled = document != nil; if document != nil { status.stringValue = "\(tr("page")) \(page) \(tr("of")) \(count)" } }
     @objc func goPrevious() { go(to: page - 1) }
     @objc func goNext() { go(to: page + 1) }
     @objc func jump() { if let n = Int(pageField.stringValue), n >= 1, n <= count { go(to: n) } else { updateControls(); NSSound.beep() } }
@@ -207,6 +241,39 @@ final class Reader: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NSWind
     @objc func zoomIn() { setZoom(zoom * 1.25) }
     @objc func zoomOut() { setZoom(zoom / 1.25) }
     @objc func zoomFit() { setZoom(1) }
+    func applyLanguage() {
+        openButton.title = tr("open"); fitButton.title = tr("fit"); pageLabel.stringValue = tr("page")
+        searchField.placeholderString = tr("prompt"); searchButton.title = tr("search"); resultButton.title = tr("searchNext"); resultButton.isEnabled = !searchResults.isEmpty
+        if document == nil { status.stringValue = tr("welcome") } else { updateControls() }
+        makeMenu(); pages.needsDisplay = true; thumbnails.needsDisplay = true
+    }
+    @objc func changeLanguage(_ sender: NSMenuItem) { UserDefaults.standard.set(sender.tag, forKey: "language"); applyLanguage() }
+    @objc func focusSearch() { window.makeFirstResponder(searchField) }
+    @objc func startSearch() {
+        guard let url = document else { NSSound.beep(); return }
+        let query = searchField.stringValue.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        guard !query.isEmpty else { NSSound.beep(); return }
+        searchGeneration += 1; let id = searchGeneration, docID = generation, total = count
+        searchResults = []; resultButton.isEnabled = false; status.stringValue = tr("searching")
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            var matches: [Int] = [], hasText = false
+            for number in 1...total {
+                guard let self = self else { return }
+                let valid = DispatchQueue.main.sync { self.searchGeneration == id && self.generation == docID }
+                if !valid { return }
+                guard let (code, output, _) = try? run("djvused", [url.path, "-u", "-e", "select \(number); print-pure-txt"]), code == 0 else { continue }
+                let text = (String(data: output, encoding: .utf8) ?? "").split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+                if !text.isEmpty { hasText = true }
+                if text.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil { matches.append(number) }
+            }
+            DispatchQueue.main.async { guard let self = self, self.searchGeneration == id, self.generation == docID else { return }
+                self.searchResults = matches; self.searchIndex = 0; self.resultButton.isEnabled = !matches.isEmpty
+                if let first = matches.first { self.go(to: first); self.status.stringValue = "1 / \(matches.count) — \(tr("page")) \(first)" }
+                else { self.status.stringValue = hasText ? tr("noResults") : tr("noText") }
+            }
+        }
+    }
+    @objc func nextResult() { guard !searchResults.isEmpty else { NSSound.beep(); return }; searchIndex = (searchIndex + 1) % searchResults.count; let target = searchResults[searchIndex]; go(to: target); status.stringValue = "\(searchIndex + 1) / \(searchResults.count) — \(tr("page")) \(target)" }
     func alert(_ error: Error) { let a = NSAlert(error: error); a.runModal() }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 }
