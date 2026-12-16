@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import PDFKit
 
 let tools = Bundle.main.resourceURL!.appendingPathComponent("bin")
 func run(_ tool: String, _ arguments: [String]) throws -> (Int32, Data, Data) {
@@ -45,6 +46,10 @@ func render(_ url: URL, page: Int, thumbnail: Bool = false) throws -> NSImage {
 }
 
 let translations: [String: [String]] = [
+ "exportPDF": ["Esporta in PDF…", "Export as PDF…", "Exporter en PDF…", "Exportar a PDF…"],
+ "exporting": ["Esportazione PDF", "Exporting PDF", "Exportation PDF", "Exportando PDF"],
+ "exportDone": ["PDF esportato", "PDF exported", "PDF exporté", "PDF exportado"],
+ "exportError": ["Impossibile esportare il PDF", "Could not export PDF", "Impossible d’exporter le PDF", "No se pudo exportar el PDF"],
  "open": ["Apri…", "Open…", "Ouvrir…", "Abrir…"], "page": ["Pagina", "Page", "Page", "Página"],
  "fit": ["Adatta", "Fit", "Adapter", "Ajustar"], "settings": ["Impostazioni", "Settings", "Réglages", "Ajustes"],
  "language": ["Lingua", "Language", "Langue", "Idioma"], "file": ["File", "File", "Fichier", "Archivo"],
@@ -126,6 +131,7 @@ final class Reader: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NSWind
     let sidebarButton = NSButton()
     var sidebarWidth: NSLayoutConstraint!
     var searchGeneration = 0, searchResults: [Int] = [], searchIndex = 0
+    var exporting = false
 
     let scroll = NSScrollView(), sidebar = NSScrollView()
     let pages = PagesView(thumbnails: false), thumbnails = PagesView(thumbnails: true)
@@ -177,6 +183,8 @@ final class Reader: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NSWind
         appMenu.addItem(withTitle: tr("quit"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         let file = NSMenuItem(); main.addItem(file); let menu = NSMenu(title: tr("file")); file.submenu = menu
         menu.addItem(withTitle: tr("open"), action: #selector(openDocument), keyEquivalent: "o")
+        let export = menu.addItem(withTitle: tr("exportPDF"), action: #selector(exportPDF), keyEquivalent: "")
+        export.target = self; export.isEnabled = document != nil && !exporting
         let nav = NSMenuItem(); main.addItem(nav); let navMenu = NSMenu(title: tr("navigation")); nav.submenu = navMenu
         navMenu.addItem(withTitle: tr("previous"), action: #selector(goPrevious), keyEquivalent: "["); navMenu.addItem(withTitle: tr("next"), action: #selector(goNext), keyEquivalent: "]")
         let settings = NSMenuItem(); main.addItem(settings); let settingsMenu = NSMenu(title: tr("settings")); settings.submenu = settingsMenu
@@ -194,8 +202,46 @@ final class Reader: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NSWind
         generation += 1; let id = generation; status.stringValue = tr("opening"); searchGeneration += 1; searchResults = []; resultButton.isEnabled = false
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             do { let n = try pageCount(url); let dimensions = try pageSizes(url, count: n)
-                DispatchQueue.main.async { guard let self = self, self.generation == id else { return }; self.queue.cancelAllOperations(); self.pending.removeAll(); self.failures.removeAll(); self.fullCache.removeAllObjects(); self.thumbCache.removeAllObjects(); self.document = url; self.sizes = dimensions; self.page = 1; self.zoom = 1; self.window.title = url.lastPathComponent; self.layoutPages(); self.go(to: 1) }
+                DispatchQueue.main.async { guard let self = self, self.generation == id else { return }; self.queue.cancelAllOperations(); self.pending.removeAll(); self.failures.removeAll(); self.fullCache.removeAllObjects(); self.thumbCache.removeAllObjects(); self.document = url; self.sizes = dimensions; self.page = 1; self.zoom = 1; self.window.title = url.lastPathComponent; self.makeMenu(); self.layoutPages(); self.go(to: 1) }
             } catch { DispatchQueue.main.async { guard let self = self, self.generation == id else { return }; self.queue.cancelAllOperations(); self.pending.removeAll(); self.status.stringValue = tr("openError"); self.refreshVisible(); self.alert(error) } }
+        }
+    }
+    @objc func exportPDF() {
+        guard let source = document, !exporting else { return }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.pdf]; panel.nameFieldStringValue = source.deletingPathExtension().lastPathComponent + ".pdf"
+        panel.beginSheetModal(for: window) { [weak self] response in
+            guard let self = self, response == .OK, let destination = panel.url else { return }
+            self.exporting = true; self.makeMenu()
+            let dimensions = self.sizes, documentID = self.generation
+            self.status.stringValue = tr("exporting") + "…"
+            DispatchQueue.global(qos: .userInitiated).async {
+                let temporary = destination.deletingLastPathComponent().appendingPathComponent(".lettore-\(UUID().uuidString).pdf")
+                defer { try? FileManager.default.removeItem(at: temporary) }
+                do {
+                    var firstBox = CGRect(x: 0, y: 0, width: 612, height: 792)
+                    guard let context = CGContext(temporary as CFURL, mediaBox: &firstBox, nil) else { throw NSError(domain: "PDF", code: 1) }
+                    for (index, size) in dimensions.enumerated() {
+                        try autoreleasepool {
+                            let image = try render(source, page: index + 1)
+                            var proposed = CGRect(origin: .zero, size: image.size)
+                            guard let cg = image.cgImage(forProposedRect: &proposed, context: nil, hints: nil) else { throw NSError(domain: "PDF", code: 2) }
+                            var box = CGRect(x: 0, y: 0, width: 612, height: 612 * size.height / size.width)
+                            let boxData = Data(bytes: &box, count: MemoryLayout<CGRect>.size)
+                            context.beginPDFPage([kCGPDFContextMediaBox as String: boxData] as CFDictionary)
+                            context.draw(cg, in: box); context.endPDFPage()
+                        }
+                        if index % 10 == 0 { DispatchQueue.main.async { if self.generation == documentID { self.status.stringValue = "\(tr("exporting")): \(index + 1) / \(dimensions.count)" } } }
+                    }
+                    context.closePDF()
+                    guard let pdf = PDFDocument(url: temporary), pdf.pageCount == dimensions.count else { throw NSError(domain: "PDF", code: 3) }
+                    if FileManager.default.fileExists(atPath: destination.path) { _ = try FileManager.default.replaceItemAt(destination, withItemAt: temporary) }
+                    else { try FileManager.default.moveItem(at: temporary, to: destination) }
+                    DispatchQueue.main.async { self.exporting = false; self.makeMenu(); self.status.stringValue = tr("exportDone") }
+                } catch {
+                    DispatchQueue.main.async { self.exporting = false; self.makeMenu(); self.status.stringValue = tr("exportError"); let alert = NSAlert(error: error); alert.messageText = tr("exportError"); alert.runModal() }
+                }
+            }
         }
     }
     func cached(_ number: Int, thumbnails: Bool) -> NSImage? { (thumbnails ? thumbCache : fullCache).object(forKey: NSNumber(value: number)) }

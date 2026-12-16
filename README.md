@@ -6,6 +6,8 @@ Lettore per Mac con processore Apple Silicon e macOS 15 o successivo. Non richie
 
 Scarica ed estrai `Lettore DjVu.zip`, apri `Lettore DjVu.app`, poi scegli **Apri…** e seleziona un file `.djvu` o `.djv`. Scorri il documento con il mouse o il trackpad per passare da una pagina alla successiva. Nella barra laterale puoi scorrere le miniature e fare clic su una pagina per raggiungerla. Puoi anche usare le frecce o digitare il numero di pagina e premere Invio; i pulsanti −, + e Adatta regolano la dimensione. Il numero mostrato si riferisce alla posizione nel file, che può differire dalla numerazione stampata nel libro.
 
+Per creare un PDF, apri il documento e scegli **File → Esporta in PDF…**, poi seleziona dove salvarlo. L'esportazione include tutte le pagine come immagini: il testo non è selezionabile nel PDF.
+
 La barra di ricerca trova parole o frasi nel testo incorporato e permette di passare tra le pagine che contengono risultati. La ricerca non esegue il riconoscimento OCR e non evidenzia il testo sulla pagina; se il file contiene solo immagini, il testo non è ricercabile. Nel menu **Impostazioni → Lingua** puoi scegliere italiano, inglese, francese o spagnolo.
 
 L'app è firmata localmente, ma non è distribuita con firma Apple Developer o notarizzazione. macOS può richiedere di autorizzarne l'apertura nelle impostazioni di Privacy e sicurezza.
